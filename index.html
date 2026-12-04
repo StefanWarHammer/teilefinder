@@ -76,6 +76,14 @@ input,select{font:16px Rubik,sans-serif;padding:10px 12px;border-radius:12px;bor
 .lside{width:96px;color:#fff;font-size:14px}
 #lres{background:var(--bg);max-height:42vh;overflow-y:auto;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
 #lres .card{margin:0}
+/* Flächen-Scan */
+.seg{display:flex;background:var(--line);border-radius:14px;padding:4px;gap:4px;margin-bottom:12px}
+.seg button{flex:1;border:0;background:transparent;color:var(--ink);font:500 15px Rubik,sans-serif;min-height:42px;border-radius:10px;cursor:pointer}
+.seg button.on{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.area{position:relative;line-height:0;border-radius:12px;overflow:hidden;background:#000}
+.area img{width:100%;height:auto;display:block}
+.area svg{position:absolute;inset:0;width:100%;height:100%}
+.area text{font-family:Rubik,sans-serif;pointer-events:none}
 @media(prefers-reduced-motion:reduce){.flash{animation:none}.spin{animation:none}.bar b{transition:none}}
 @media(max-width:600px){h1{font-size:23px}.parts{grid-template-columns:repeat(auto-fill,minmax(118px,1fr))}.pt img,.pt .ph{height:76px}.res{grid-template-columns:80px minmax(0,1fr)}.res img{width:80px;height:80px}}
 </style>
@@ -91,17 +99,19 @@ input,select{font:16px Rubik,sans-serif;padding:10px 12px;border-radius:12px;bor
 </div>
 <input type="file" id="cam" accept="image/*" capture="environment" multiple hidden>
 <input type="file" id="gal" accept="image/*" multiple hidden>
+<input type="file" id="acam" accept="image/*" capture="environment" hidden>
+<input type="file" id="agal" accept="image/*" hidden>
 <input type="file" id="imp" accept=".json,application/json" hidden>
 <script>
 {
-const RB='https://rebrickable.com/api/v3/lego', BG='https://api.brickognize.com/predict/parts/?predict_color=true&top_k_items=5';
+const RB='https://rebrickable.com/api/v3/lego', BG='https://api.brickognize.com/predict/parts/?predict_color=true&top_k_items=25&min_similarity_items=0.3';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){alertBox('Speichern fehlgeschlagen: '+e.message)}};
 
-let S={key:load('tf_key',''),sets:load('tf_sets',[]),colors:load('tf_colors',null),view:'sets',cur:null,onlyMissing:true,scope:'all',results:[],busy:'',undo:[]};
+let S={key:load('tf_key',''),sets:load('tf_sets',[]),colors:load('tf_colors',null),view:'sets',cur:null,onlyMissing:true,scope:'all',results:[],busy:'',undo:[],mode:load('tf_mode','one'),area:null};
 const persist=()=>save('tf_sets',S.sets);
 const setBy=n=>S.sets.find(s=>s.num===n);
 const need=s=>s.parts.reduce((a,p)=>a+p.q,0);
@@ -135,7 +145,7 @@ function addRows(acc,rows,mult){
     const k=r.part.part_num+'|'+r.color.id;
     if(acc[k]){acc[k].q+=r.quantity*mult;continue}
     acc[k]={k,p:r.part.part_num,n:r.part.name,img:r.part.part_img_url||'',c:r.color.id,cn:r.color.name,rgb:r.color.rgb,q:r.quantity*mult,
-      bl:r.part.external_ids?.BrickLink||[],po:r.part.print_of||''};
+      bl:r.part.external_ids?.BrickLink||[],po:r.part.print_of||'',al:[...(r.part.molds||[]),...(r.part.alternates||[])]};
   }
 }
 async function addSet(raw){
@@ -163,11 +173,13 @@ function toast(m){$('#tmsg').textContent=m;$('#tundo').style.display='';$('#toas
 function alertBox(m){S.msg=m;render()}
 
 function matches(id,scope){
-  const base=x=>x.replace(/(pr|pat|px|pb)\d.*$/,'');
+  // Grundform: Druck-Varianten (pr…) und Formvarianten (3069a/3069b) zusammenfassen
+  const base=x=>String(x).toLowerCase().replace(/(pr|pat|px|pb)\d.*$/,'').replace(/(\d)[a-d]$/,'$1');
+  const mold=x=>String(x).toLowerCase().replace(/(\d)[a-d]$/,'$1');
   const out=[];
   for(const s of S.sets){if(scope!=='all'&&s.num!==scope)continue;
     for(const p of s.parts){
-      const hit=p.p===id||p.bl.includes(id)?2:(base(p.p)===base(id)||p.po===id)?1:0;
+      const hit=p.p===id||p.bl.includes(id)||(p.al||[]).includes(id)||mold(p.p)===mold(id)||p.bl.some(b=>mold(b)===mold(id))?2:(base(p.p)===base(id)||p.po===id||p.bl.some(b=>base(b)===base(id)))?1:0;
       if(hit)out.push({s,p,hit});
     }}
   return out;
@@ -178,30 +190,168 @@ async function shrink(file){
   c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
   return new Promise(r=>c.toBlob(b=>r(b||file),'image/jpeg',.85));
 }
+// ---------- Erkennung (gemeinsam für Einzelteil und Fläche) ----------
+async function recognize(blob){
+  for(let t=0;t<4;t++){
+    const fd=new FormData();fd.append('query_image',blob,'teil.jpg');
+    let r;try{r=await fetch(BG,{method:'POST',body:fd})}catch{throw new Error('Keine Verbindung zur Erkennung')}
+    if(r.status===429||r.status>=500){await sleep(1500*(t+1));continue}
+    if(!r.ok)throw new Error('Erkennung fehlgeschlagen ('+r.status+')');
+    return r.json();
+  }
+  throw new Error('Erkennungsdienst gerade überlastet');
+}
+const hex2rgb=h=>[0,2,4].map(i=>parseInt(String(h||'888888').slice(i,i+2),16));
+function lab([r,g,b]){
+  const f=c=>{c/=255;return c>.04045?((c+.055)/1.055)**2.4:c/12.92};const R=f(r),G=f(g),B=f(b);
+  const X=(R*.4124+G*.3576+B*.1805)/.9505,Y=R*.2126+G*.7152+B*.0722,Z=(R*.0193+G*.1192+B*.9505)/1.089;
+  const q=t=>t>.008856?Math.cbrt(t):7.787*t+16/116;return [116*q(Y)-16,500*(q(X)-q(Y)),200*(q(Y)-q(Z))];
+}
+// Farbabstand; Helligkeit zählt halb, weil Licht und Schatten sie stark verändern
+function cdist(rgb,hex){const a=lab(rgb),b=lab(hex2rgb(hex));return Math.hypot((a[0]-b[0])*.5,a[1]-b[1],a[2]-b[2])}
+// Brickognize-Vorschläge mit den Set-Teilen abgleichen und sortieren
+function rankCands(d,rgb,preferOpen){
+  const blc=(d.colors||[]).map(c=>S.colors?.bl[c.id]).filter(x=>x!=null);
+  const cand=[];
+  (d.items||[]).forEach((it,rank)=>{for(const m of matches(it.id,S.scope)){
+    const ci=blc.indexOf(m.p.c);const bgPen=ci<0?4:ci;
+    const cpen=rgb?(Math.min(cdist(rgb,m.p.rgb),80)/8+bgPen)/1.5:bgPen;
+    const open=(m.s.found[m.p.k]||0)<m.p.q;
+    cand.push({...m,it,rank,cpen,score:rank*10+(2-m.hit)*5+cpen+(preferOpen&&!open?20:0)});}});
+  cand.sort((a,b)=>a.score-b.score);
+  const seen=new Set();return cand.filter(c=>{const k=c.s.num+c.p.k;if(seen.has(k))return false;seen.add(k);return true}).slice(0,8);
+}
+// ---------- Erkennungsprotokoll (für die Auswertung) ----------
+let LOG=load('tf_log',[]);
+function saveLog(){for(let i=0;i<6;i++){try{localStorage.setItem('tf_log',JSON.stringify(LOG));return}catch{LOG=LOG.slice(Math.ceil(LOG.length/3))}}}
+function logAdd(e){e.id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);e.zeit=new Date().toLocaleString('de-DE');LOG.push(e);if(LOG.length>400)LOG=LOG.slice(-400);saveLog();return e.id}
+function logUpd(id,patch){const e=id&&LOG.find(x=>x.id===id);if(e){Object.assign(e,patch);saveLog()}}
+async function thumbOf(blob){try{const b=await createImageBitmap(blob);const s=80/Math.max(b.width,b.height);const c=document.createElement('canvas');c.width=Math.round(b.width*s);c.height=Math.round(b.height*s);c.getContext('2d').drawImage(b,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.6)}catch{return ''}}
+const logItems=d=>(d.items||[]).slice(0,10).map(i=>[i.id,i.name,+i.score.toFixed(3)]);
+const logPick=c=>c?{set:c.s.num,teil:c.p.p,farbe:c.p.cn,name:c.p.n}:null;
+
 async function scanFiles(files){
   for(const f of files){
     const blob=await shrink(f);const entry={snap:URL.createObjectURL(blob),state:'busy'};S.results.unshift(entry);render();
     try{
-      const fd=new FormData();fd.append('query_image',blob,'teil.jpg');
-      const r=await fetch(BG,{method:'POST',body:fd});if(!r.ok)throw new Error('Erkennung fehlgeschlagen ('+r.status+')');
-      const d=await r.json();entry.items=d.items||[];
-      const blc=(d.colors||[]).map(c=>S.colors?.bl[c.id]).filter(x=>x!=null);entry.colorName=d.colors?.[0]?.name||'';
-      let cand=[];
-      entry.items.forEach((it,rank)=>{for(const m of matches(it.id,S.scope)){
-        const ci=blc.indexOf(m.p.c);const open=(m.s.found[m.p.k]||0)<m.p.q;
-        cand.push({...m,it,score:rank*10+(2-m.hit)*5+(ci<0?4:ci)+(open?0:20)});}});
-      cand.sort((a,b)=>a.score-b.score);
-      const seen=new Set();entry.cand=cand.filter(c=>{const k=c.s.num+c.p.k;if(seen.has(k))return false;seen.add(k);return true}).slice(0,8);
-      entry.state='done';
-    }catch(e){entry.state='err';entry.err=e.message.includes('Failed to fetch')?'Keine Verbindung zur Erkennung':e.message}
+      const d=await recognize(blob);entry.items=d.items||[];entry.colorName=d.colors?.[0]?.name||'';
+      entry.cand=rankCands(d,null,true);entry.state='done';
+      entry.log=logAdd({modus:'einzel',bild:await thumbOf(blob),brickognize:logItems(d),farben:(d.colors||[]).slice(0,3).map(c=>[c.name,+c.score.toFixed(2)]),vorschlag:logPick(entry.cand[0])});
+    }catch(e){entry.state='err';entry.err=e.message}
     render();
   }
 }
-function openSet(n){S.view='set';S.cur=n;S.confirmDel=false;render();scrollTo(0,0)}
-function exportJSON(){
-  const b=new Blob([JSON.stringify({sets:S.sets},null,1)],{type:'application/json'});const a=document.createElement('a');
-  a.href=URL.createObjectURL(b);a.download='teilefinder-sicherung-'+new Date().toLocaleDateString('de-DE').replace(/\./g,'-')+'.json';a.click();
+
+// ---------- Flächen-Scan: viele Teile auf einem Foto ----------
+function segment(px,w,h){
+  const N=w*h,L=new Float32Array(N);
+  for(let i=0;i<N;i++){const o=i*4;L[i]=(px[o]+px[o+1]+px[o+2])/3}
+  // Hintergrundfarbe aus dem Bildrand
+  const m=Math.max(3,Math.round(Math.min(w,h)*.03)),rs=[],gs=[],bs=[];
+  for(let y=0;y<h;y+=2)for(let x=0;x<w;x+=2){if(x>=m&&x<w-m&&y>=m&&y<h-m)continue;const o=(y*w+x)*4;rs.push(px[o]);gs.push(px[o+1]);bs.push(px[o+2])}
+  const med=a=>{a.sort((p,q)=>p-q);return a[a.length>>1]||0};const bg=[med(rs),med(gs),med(bs)];const bgL=(bg[0]+bg[1]+bg[2])/3;
+  const light=bgL>110;
+  // lokale Hintergrund-Helligkeit (gleicht ungleichmäßiges Licht aus)
+  const G=16,gw=Math.ceil(w/G),gh=Math.ceil(h/G),grid=new Float32Array(gw*gh);
+  for(let gy=0;gy<gh;gy++)for(let gx=0;gx<gw;gx++){const v=[];for(let y=gy*G;y<Math.min(h,gy*G+G);y+=2)for(let x=gx*G;x<Math.min(w,gx*G+G);x+=2)v.push(L[y*w+x]);v.sort((a,b)=>a-b);grid[gy*gw+gx]=v[Math.floor(v.length*(light?.8:.2))]}
+  // glätten, damit große Teile den Hintergrund nicht verfälschen
+  const sm=new Float32Array(gw*gh);const R=3;
+  for(let gy=0;gy<gh;gy++)for(let gx=0;gx<gw;gx++){const v=[];for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++){const yy=gy+dy,xx=gx+dx;if(yy>=0&&xx>=0&&yy<gh&&xx<gw)v.push(grid[yy*gw+xx])}v.sort((a,b)=>a-b);sm[gy*gw+gx]=v[Math.floor(v.length*(light?.75:.25))]}
+  const cb=[bg[0]/(bgL||1),bg[1]/(bgL||1),bg[2]/(bgL||1)];
+  const D=new Uint8Array(N),hist=new Uint32Array(256);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x,o=i*4,l=L[i]||1,lb=sm[Math.min(gh-1,y/G|0)*gw+Math.min(gw-1,x/G|0)];
+    const ch=(Math.abs(px[o]/l-cb[0])+Math.abs(px[o+1]/l-cb[1])+Math.abs(px[o+2]/l-cb[2]))*110;
+    const v=Math.min(255,ch+Math.abs(l-lb)*.8);D[i]=v;hist[v|0]++}
+  // Otsu-Schwelle
+  let sum=0;for(let t=0;t<256;t++)sum+=t*hist[t];let sB=0,wB=0,best=0,thr=40;
+  for(let t=0;t<256;t++){wB+=hist[t];if(!wB)continue;const wF=N-wB;if(!wF)break;sB+=t*hist[t];const mB=sB/wB,mF=(sum-sB)/wF,b=wB*wF*(mB-mF)**2;if(b>best){best=b;thr=t}}
+  thr=Math.max(26,Math.min(90,thr));
+  let M=new Uint8Array(N);for(let i=0;i<N;i++)M[i]=D[i]>thr?1:0;
+  // schließen (Lücken in Teilen füllen), dann Rauschen entfernen
+  const morph=(A,r,dil)=>{const T=new Uint8Array(N),O=new Uint8Array(N);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){let v=dil?0:1;for(let k=-r;k<=r;k++){const xx=x+k;if(xx<0||xx>=w)continue;const a=A[y*w+xx];if(dil?a:!a){v=dil?1:0;break}}T[y*w+x]=v}
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){let v=dil?0:1;for(let k=-r;k<=r;k++){const yy=y+k;if(yy<0||yy>=h)continue;const a=T[yy*w+x];if(dil?a:!a){v=dil?1:0;break}}O[y*w+x]=v}return O};
+  M=morph(morph(M,2,1),2,0);M=morph(morph(M,1,0),1,1);
+  // zusammenhängende Flächen finden
+  const lab_=new Int32Array(N),comps=[],st=new Int32Array(N);let id=0;
+  for(let s=0;s<N;s++){if(!M[s]||lab_[s])continue;id++;let sp=0;st[sp++]=s;lab_[s]=id;let x0=w,y0=h,x1=0,y1=0,area=0;const pix=[];
+    while(sp){const i=st[--sp],x=i%w,y=(i/w)|0;area++;if(pix.length<4000)pix.push(i);if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+      if(x>0&&M[i-1]&&!lab_[i-1]){lab_[i-1]=id;st[sp++]=i-1}if(x<w-1&&M[i+1]&&!lab_[i+1]){lab_[i+1]=id;st[sp++]=i+1}
+      if(y>0&&M[i-w]&&!lab_[i-w]){lab_[i-w]=id;st[sp++]=i-w}if(y<h-1&&M[i+w]&&!lab_[i+w]){lab_[i+w]=id;st[sp++]=i+w}}
+    comps.push({box:[x0,y0,x1+1,y1+1],area,pix})}
+  const minA=Math.max(40,N*.00008);
+  let ok=comps.filter(c=>{const bw=c.box[2]-c.box[0],bh=c.box[3]-c.box[1];const edge=c.box[0]<=1||c.box[1]<=1||c.box[2]>=w-1||c.box[3]>=h-1;
+    return c.area>=minA&&bw>=5&&bh>=5&&c.area<N*.25&&!(edge&&c.area>N*.01)&&c.area>bw*bh*.12});
+  // kleine Bruchstücke innerhalb eines größeren Teils (z. B. durchsichtige Teile) entfernen
+  ok=ok.filter(c=>!ok.some(o=>o!==c&&o.area>c.area*2&&c.box[0]>=o.box[0]-3&&c.box[1]>=o.box[1]-3&&c.box[2]<=o.box[2]+3&&c.box[3]<=o.box[3]+3));
+  for(const c of ok){const r=[],g=[],b=[];const step=Math.max(1,Math.floor(c.pix.length/600));for(let k=0;k<c.pix.length;k+=step){const o=c.pix[k]*4;r.push(px[o]);g.push(px[o+1]);b.push(px[o+2])}c.rgb=[med(r),med(g),med(b)];delete c.pix}
+  const rowH=h/8;ok.sort((a,b)=>(Math.floor(a.box[1]/rowH)-Math.floor(b.box[1]/rowH))||(a.box[0]-b.box[0]));
+  return {comps:ok,bg};
 }
+const pendingFor=(s,p)=>S.area?S.area.dets.filter(d=>d.state==='green'&&!d.applied&&d.pick&&d.pick.s===s&&d.pick.p===p).length:0;
+const capLeft=(s,p)=>p.q-(s.found[p.k]||0)-pendingFor(s,p);
+function allocate(det){
+  const c=det.cand;
+  if(!c.length){det.state='red';det.why=det.items.length?'gehört zu keinem gewählten Set':'nicht erkannt';det.pick=null;return}
+  const free=c.filter(x=>capLeft(x.s,x.p)>0&&x.score<=c[0].score+20);
+  if(!free.length){det.state='red';det.why='davon habt ihr schon genug';det.pick=c[0];return}
+  const best=free[0];det.pick=best;
+  const sure=best.rank===0&&best.hit===2&&(det.items[0]?.score||0)>=.6&&best.cpen<=3.5&&best===c[0];
+  det.state=sure?'green':'yellow';
+}
+let areaRun=0;
+async function areaScan(file){
+  const run=++areaRun;
+  if(S.area){URL.revokeObjectURL(S.area.url);S.area.dets.forEach(d=>d.crop&&URL.revokeObjectURL(d.crop))}
+  S.area={state:'seg',dets:[],sel:null};render();
+  let bmp;try{bmp=await createImageBitmap(file)}catch{S.area={state:'err',msg:'Das Foto konnte nicht gelesen werden.',dets:[]};render();return}
+  const W=bmp.width,H=bmp.height,sc=Math.min(1,1000/Math.max(W,H)),w=Math.round(W*sc),h=Math.round(H*sc);
+  const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(bmp,0,0,w,h);
+  await sleep(30);
+  const {comps,bg}=segment(g.getImageData(0,0,w,h).data,w,h);
+  const ds=Math.min(1,1600/Math.max(W,H)),dc=document.createElement('canvas');dc.width=Math.round(W*ds);dc.height=Math.round(H*ds);dc.getContext('2d').drawImage(bmp,0,0,dc.width,dc.height);
+  const url=URL.createObjectURL(await new Promise(r=>dc.toBlob(r,'image/jpeg',.85)));
+  if(run!==areaRun)return;
+  const many=comps.length>150;const use=many?comps.sort((a,b)=>b.area-a.area).slice(0,150):comps;
+  S.area={state:use.length?'run':'none',url,w,h,bg,many,sel:null,dets:use.map((k,i)=>({n:i+1,box:k.box,rgb:k.rgb,state:'wait'}))};
+  render();
+  const queue=[...S.area.dets];
+  const worker=async()=>{while(queue.length&&run===areaRun){await recogDet(queue.shift(),bmp,sc,run)}};
+  await Promise.all([worker(),worker(),worker()]);
+  if(run===areaRun){S.area.state='done';renderArea()}
+}
+async function recogDet(det,bmp,sc,run){
+  det.state='busy';renderArea();
+  const [x0,y0,x1,y1]=det.box.map(v=>v/sc),side=Math.max(x1-x0,y1-y0)*1.3+10,cx=(x0+x1)/2,cy=(y0+y1)/2;
+  const out=Math.min(512,Math.max(128,Math.round(side))),c=document.createElement('canvas');c.width=c.height=out;const g=c.getContext('2d');
+  g.fillStyle=`rgb(${S.area.bg.join(',')})`;g.fillRect(0,0,out,out);
+  const sx=Math.max(0,cx-side/2),sy=Math.max(0,cy-side/2),ex=Math.min(bmp.width,cx+side/2),ey=Math.min(bmp.height,cy+side/2),k=out/side;
+  g.drawImage(bmp,sx,sy,ex-sx,ey-sy,(sx-(cx-side/2))*k,(sy-(cy-side/2))*k,(ex-sx)*k,(ey-sy)*k);
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.9));if(run!==areaRun)return;det.crop=URL.createObjectURL(blob);
+  try{const d=await recognize(blob);if(run!==areaRun)return;det.items=d.items||[];det.colorName=d.colors?.[0]?.name||'';det.cand=rankCands(d,det.rgb,false);allocate(det);
+    det.log=logAdd({modus:'flaeche',nr:det.n,bild:await thumbOf(blob),gemessen:det.rgb,brickognize:logItems(d),farben:(d.colors||[]).slice(0,3).map(c=>[c.name,+c.score.toFixed(2)]),status:det.state,vorschlag:logPick(det.pick)});
+  }catch(e){det.state='err';det.why=e.message}
+  renderArea();
+}
+function inc1(s,p){const f=s.found[p.k]||0;if(f>=p.q)return false;s.found[p.k]=f+1;return true}
+function applyGreens(){
+  const grp=[];
+  for(const d of S.area.dets){if(d.state!=='green'||d.applied)continue;
+    if(inc1(d.pick.s,d.pick.p)){d.applied=true;grp.push({num:d.pick.s.num,k:d.pick.p.k,d:1,det:d})}else{d.state='red';d.why='davon habt ihr schon genug'}}
+  persist();if(grp.length)S.undo.push({group:grp});toast(grp.length+' Teile abgehakt');
+}
+function confirmDet(det,ci){
+  const c=det.cand[ci];if(!c)return;
+  if(det.applied){unapply(det)}
+  det.pick=c;
+  if(inc1(c.s,c.p)){det.state='green';det.applied=true;persist();S.undo.push({num:c.s.num,k:c.p.k,d:1,det});logUpd(det.log,{korrektur:logPick(c)});S.area.sel=null;toast('+1 '+c.p.n+' ('+c.s.found[c.p.k]+'/'+c.p.q+')')}
+  else{det.state='red';det.why='davon habt ihr schon genug';renderArea()}
+}
+function unapply(det){const s=det.pick.s;s.found[det.pick.p.k]=Math.max(0,(s.found[det.pick.p.k]||0)-1);det.applied=false;persist()}
+function rejectDet(det){if(det.applied)unapply(det);det.state='red';det.why='von euch aussortiert';logUpd(det.log,{korrektur:'gehört nicht dazu'});S.area.sel=null;render()}
+function openSet(n){S.view='set';S.cur=n;S.confirmDel=false;render();scrollTo(0,0)}
+function download(text,name){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));a.download=name;document.body.appendChild(a);a.click();a.remove()}
+function exportJSON(){download(JSON.stringify({sets:S.sets},null,1),'teilefinder-sicherung-'+new Date().toLocaleDateString('de-DE').replace(/\./g,'-')+'.json')}
 function missingAll(){return S.sets.map(s=>({s,m:s.parts.filter(p=>(s.found[p.k]||0)<p.q).map(p=>({...p,miss:p.q-(s.found[p.k]||0)}))})).filter(x=>x.m.length)}
 function blXML(){
   const inv=S.colors?Object.fromEntries(Object.entries(S.colors.bl).map(([b,r])=>[r,b])):{};
@@ -257,20 +407,61 @@ function resultCard(e,i){
   return `<div class="card"><div class="res"><img src="${esc(top.p.img||e.snap)}" alt=""><div>
    <b>${esc(top.p.n)}</b><div class="sm"><span class="sw" style="background:#${esc(top.p.rgb)}"></span>${esc(top.p.cn)} · gehört zu <b>${esc(top.s.name)}</b></div>
    <div class="sm mut">erkannt: ${esc(it.name)}${e.colorName?', Farbe '+esc(e.colorName):''} · ${Math.round(top.it.score*100)} %</div>
-   <div class="row" style="margin-top:8px"><button class="btn p" data-a="inc" data-s="${esc(top.s.num)}" data-k="${esc(top.p.k)}">${full?'Schon komplett':'+1 gefunden'}</button><span class="tag ${full?'ok':''}">${f} / ${top.p.q}</span></div></div></div>
-   ${e.cand.length>1?`<div class="sm mut" style="margin-top:10px">Passt nicht? Vielleicht eher:</div><div class="alt">${e.cand.slice(1).map(c=>`<button class="btn" data-a="inc" data-s="${esc(c.s.num)}" data-k="${esc(c.p.k)}">${c.p.img?`<img src="${esc(c.p.img)}" alt="">`:''}<span>${esc(c.p.n)}<br><span class="sw" style="background:#${esc(c.p.rgb)}"></span>${esc(c.p.cn)} · ${esc(c.s.num)} · ${c.s.found[c.p.k]||0}/${c.p.q}</span></button>`).join('')}</div>`:''}</div>`;
+   <div class="row" style="margin-top:8px"><button class="btn p" data-a="inc" data-s="${esc(top.s.num)}" data-k="${esc(top.p.k)}" data-log="${esc(e.log||'')}">${full?'Schon komplett':'+1 gefunden'}</button><span class="tag ${full?'ok':''}">${f} / ${top.p.q}</span></div></div></div>
+   ${e.cand.length>1?`<div class="sm mut" style="margin-top:10px">Passt nicht? Vielleicht eher:</div><div class="alt">${e.cand.slice(1).map(c=>`<button class="btn" data-a="inc" data-s="${esc(c.s.num)}" data-k="${esc(c.p.k)}" data-log="${esc(e.log||'')}">${c.p.img?`<img src="${esc(c.p.img)}" alt="">`:''}<span>${esc(c.p.n)}<br><span class="sw" style="background:#${esc(c.p.rgb)}"></span>${esc(c.p.cn)} · ${esc(c.s.num)} · ${c.s.found[c.p.k]||0}/${c.p.q}</span></button>`).join('')}</div>`:''}</div>`;
 }
 function vScan(){
   const opts=`<option value="all">allen Sets</option>`+S.sets.map(s=>`<option value="${esc(s.num)}" ${S.scope===s.num?'selected':''}>${esc(s.name)} (${esc(s.num)})</option>`).join('');
-  return `<h2>Teil fotografieren</h2>
+  const tabs=`<div class="seg"><button class="${S.mode!=='area'?'on':''}" data-a="mode" data-s="one">Einzelteil</button><button class="${S.mode==='area'?'on':''}" data-a="mode" data-s="area">Fläche (viele Teile)</button></div>`;
+  const scope=`<div class="row sm"><span>Suchen in</span><select id="scope">${opts}</select></div>`;
+  const noSets=S.sets.length?'':'<div class="card">Lege zuerst unter „Sets“ ein Set an.</div>';
+  if(S.mode==='area')return `<h2>Teile fotografieren</h2>${tabs}
+  <div class="scan"><button class="btn p big" data-a="acam">Fläche fotografieren</button>
+   <div class="row"><button class="btn" data-a="agal">Aus der Galerie</button></div>${scope}
+   <div class="sm mut">Teile <b>einlagig mit etwas Abstand</b> auf ein einfarbiges Tuch legen (helle Teile auf dunklem, dunkle auf hellem Tuch). Das Tuch soll das ganze Foto füllen. Gerade von oben fotografieren, ca. 40–80 Teile pro Foto.</div></div>
+  ${noSets}${areaView()}`;
+  return `<h2>Teil fotografieren</h2>${tabs}
   <div class="scan"><button class="btn p big" data-a="live">Kamera starten</button>
-   <div class="row"><button class="btn" data-a="cam">Einzelfoto</button><button class="btn" data-a="gal">Aus der Galerie</button></div>
-   <div class="row sm"><span>Suchen in</span><select id="scope">${opts}</select></div>
+   <div class="row"><button class="btn" data-a="cam">Einzelfoto</button><button class="btn" data-a="gal">Aus der Galerie</button></div>${scope}
    <div class="sm mut">Am besten: ein Teil pro Foto, heller Untergrund, von schräg oben. Mehrere Fotos auf einmal gehen auch.</div></div>
-  ${S.sets.length?'':'<div class="card">Lege zuerst unter „Sets“ ein Set an.</div>'}
+  ${noSets}
   <div style="margin-top:14px">${S.results.map(resultCard).join('')}</div>
   ${S.results.length?'<button class="btn" data-a="clear">Ergebnisse leeren</button>':''}`;
 }
+const DCOL={wait:'#9aa5c8',busy:'#1f4bd8',green:'#1a9b57',yellow:'#ffcf1a',red:'#e4322b',err:'#e4322b'};
+function areaSvg(){
+  const A=S.area,sw=Math.max(A.w,A.h)/300,fs=Math.max(A.w,A.h)/55;
+  return A.dets.map((d,i)=>{const [x0,y0,x1,y1]=d.box,p=sw*2,col=DCOL[d.state],sel=A.sel===i;
+    return `<g data-a="det" data-i="${i}" style="cursor:pointer"><rect x="${x0-p}" y="${y0-p}" width="${x1-x0+2*p}" height="${y1-y0+2*p}" rx="${sw*3}" fill="${d.applied?'rgba(26,155,87,.28)':'rgba(0,0,0,0)'}" stroke="${col}" stroke-width="${sel?sw*2.4:sw}" ${d.state==='wait'?`stroke-dasharray="${sw*3}"`:''}/>
+    <rect x="${x0-p}" y="${y0-p-fs*1.1}" width="${fs*(String(d.n).length*.62+.7)+(d.applied?fs*.8:0)}" height="${fs*1.1}" rx="${sw}" fill="${col}"/>
+    <text x="${x0-p+fs*.35}" y="${y0-p-fs*.28}" font-size="${fs*.85}" font-weight="700" fill="${d.state==='yellow'?'#121a33':'#fff'}">${d.n}${d.applied?' ✓':''}</text></g>`}).join('');
+}
+function areaInfo(){
+  const A=S.area,cnt=k=>A.dets.filter(d=>d.state===k).length,todo=A.dets.filter(d=>d.state==='green'&&!d.applied).length,done=A.dets.filter(d=>d.state!=='wait'&&d.state!=='busy').length;
+  return `<div class="row"><span class="tag" style="background:#1a9b57;color:#fff">${cnt('green')} gehören dazu</span><span class="tag" style="background:#ffcf1a;color:#121a33">${cnt('yellow')} unsicher</span><span class="tag" style="background:#e4322b;color:#fff">${cnt('red')+cnt('err')} aussortieren</span>
+   ${A.state==='run'?`<span class="sm">Erkenne ${done} von ${A.dets.length} …</span>`:''}</div>
+   <div class="row" style="margin-top:10px">${todo?`<button class="btn p" data-a="agreen">${todo} grüne Teile abhaken</button>`:''}<span class="sm mut grow">Auf ein Teil tippen für Details. Gelbe bitte prüfen.</span></div>`;
+}
+function areaPanel(){
+  const A=S.area,d=A.dets[A.sel];if(!d)return '';
+  const head=`<div class="res"><img src="${d.crop||''}" alt="" style="background:#fff"><div><b>Teil ${d.n}</b>${d.items?.[0]?` · erkannt: ${esc(d.items[0].name)} <span class="mut sm">(${Math.round(d.items[0].score*100)} %${d.colorName?', '+esc(d.colorName):''})</span>`:''}
+   <div class="sm" style="margin-top:4px">${d.state==='green'?(d.applied?'✓ abgehakt':'gehört dazu, noch nicht abgehakt'):d.state==='yellow'?'Unsicher – bitte das richtige Teil wählen':d.state==='red'||d.state==='err'?'Aussortieren: '+esc(d.why||''):'wird erkannt …'}</div></div></div>`;
+  const opts=(d.cand||[]).map((c,ci)=>`<button class="btn" data-a="dpick" data-i="${ci}">${c.p.img?`<img src="${esc(c.p.img)}" alt="">`:''}<span>${esc(c.p.n)}<br><span class="sw" style="background:#${esc(c.p.rgb)}"></span>${esc(c.p.cn)} · ${esc(c.s.num)} · ${c.s.found[c.p.k]||0}/${c.p.q}${d.pick===c?' · <b>Vorschlag</b>':''}</span></button>`).join('');
+  return `<div class="card" style="margin-top:12px">${head}${opts?`<div class="sm mut" style="margin-top:10px">Das ist es – antippen zum Abhaken:</div><div class="alt">${opts}</div>`:''}
+   <div class="row" style="margin-top:10px"><button class="btn r" data-a="drej">Gehört nicht dazu</button><button class="btn" data-a="dclose">Schließen</button></div></div>`;
+}
+function areaView(){
+  const A=S.area;if(!A)return '';
+  if(A.state==='seg')return `<div class="card row"><div class="spin"></div>Suche die Teile auf dem Foto …</div>`;
+  if(A.state==='err')return `<div class="card">${esc(A.msg)}</div>`;
+  if(A.state==='none')return `<div class="card">Auf dem Foto wurden keine einzelnen Teile gefunden. Tipp: einfarbiges Tuch, das das ganze Bild füllt, Teile mit Abstand, gutes Licht ohne harte Schatten.</div>`;
+  return `<div class="card" style="margin-top:14px">${A.many?'<p class="sm">Sehr viele Teile – es werden nur die 150 größten erkannt. Besser in kleineren Portionen fotografieren.</p>':''}
+   <div class="area"><img src="${A.url}" alt="Foto der Teile"><svg id="asvg" viewBox="0 0 ${A.w} ${A.h}" preserveAspectRatio="none">${areaSvg()}</svg></div>
+   <div id="ainfo" style="margin-top:12px">${areaInfo()}</div><div id="apanel">${areaPanel()}</div></div>`;
+}
+let raf=0;
+function renderArea(){if(raf)return;raf=setTimeout(()=>{raf=0;
+  if(S.view==='scan'&&S.mode==='area'&&$('#asvg')){$('#asvg').innerHTML=areaSvg();$('#ainfo').innerHTML=areaInfo();$("#apanel").innerHTML=areaPanel()}else render()},60)}
 function vMissing(){
   const all=missingAll();const tot=all.reduce((a,x)=>a+x.m.reduce((b,p)=>b+p.miss,0),0);
   return `<h2>Fehlende Teile</h2><div class="card row"><span class="grow">${tot?`Insgesamt fehlen <b>${tot}</b> Teile in ${all.length} Sets.`:'Nichts fehlt. Super!'}</span>
@@ -279,7 +470,9 @@ function vMissing(){
    ${all.map(x=>`<h2 style="font-size:19px">${esc(x.s.name)} <span class="sm mut">${esc(x.s.num)}</span></h2><div class="parts">${x.m.map(p=>partCard(x.s,p)).join('')}</div>`).join('')}
    <p class="sm mut">Die BrickLink-XML kannst du bei BrickLink unter „Wanted → Upload“ einfügen. Einzelteile gibt es auch bei LEGO „Pick a Brick“ oder über „Teile ersetzen“ beim LEGO-Kundenservice.</p>`;
 }
-function vMore(){return vSetup()+`<h2>Sicherung</h2><div class="card row"><button class="btn" data-a="exp">Fortschritt speichern (Datei)</button><button class="btn" data-a="imp">Sicherung laden</button></div>`}
+function vMore(){return vSetup()+`<h2>Sicherung</h2><div class="card row"><button class="btn" data-a="exp">Fortschritt speichern (Datei)</button><button class="btn" data-a="imp">Sicherung laden</button></div>
+ <h2>Erkennungsprotokoll</h2><div class="card"><p class="sm">Die App merkt sich die letzten Erkennungen (kleines Vorschaubild, Vorschläge, eure Korrekturen). Gespeichert: <b>${LOG.length}</b> Einträge. Die Datei hilft, die Erkennung zu verbessern.</p>
+ <div class="row"><button class="btn" data-a="logexp">Protokoll speichern (Datei)</button><button class="btn" data-a="logclr">Protokoll leeren</button></div></div>`}
 
 function render(){
   const tabs=[['sets','Sets'],['scan','Fotografieren'],['missing','Fehlt noch'],['more','Einstellungen']];
@@ -323,7 +516,17 @@ document.addEventListener('click',e=>{
   const v=e.target.closest('[data-v]');if(v){S.view=v.dataset.v;S.copyFallback='';S.confirmDel=false;render();return}
   const el=e.target.closest('[data-a]');if(!el)return;const a=el.dataset.a,s=el.dataset.s,k=el.dataset.k;
   if(a==='dec'){e.stopPropagation();bump(s,k,-1)}
-  else if(a==='inc')bump(s,k,1);
+  else if(a==='inc'){bump(s,k,1);if(el.dataset.log)logUpd(el.dataset.log,{gewaehlt:{set:s,teil:k}})}
+  else if(a==='mode'){S.mode=s==='area'?'area':'one';save('tf_mode',S.mode);render()}
+  else if(a==='acam')$('#acam').click();
+  else if(a==='agal')$('#agal').click();
+  else if(a==='det'){S.area.sel=+el.dataset.i;renderArea();setTimeout(()=>$('#apanel')?.scrollIntoView({block:'nearest',behavior:'smooth'}),60)}
+  else if(a==='dpick')confirmDet(S.area.dets[S.area.sel],+el.dataset.i);
+  else if(a==='drej')rejectDet(S.area.dets[S.area.sel]);
+  else if(a==='dclose'){S.area.sel=null;renderArea()}
+  else if(a==='agreen')applyGreens();
+  else if(a==='logexp')download(JSON.stringify(LOG,null,1),'teilefinder-protokoll-'+new Date().toLocaleDateString('de-DE').replace(/\./g,'-')+'.json');
+  else if(a==='logclr'){LOG=[];saveLog();render();toastPlain('Protokoll geleert')}
   else if(a==='open')openSet(s);
   else if(a==='back'){S.view='sets';S.confirmDel=false;render()}
   else if(a==='scanset'){S.scope=s;S.view='scan';render();camOpen()}
@@ -352,9 +555,12 @@ document.addEventListener('change',e=>{
   if(e.target.id==='om'){S.onlyMissing=e.target.checked;render()}
   if(e.target.id==='scope'){S.scope=e.target.value}
   if(e.target.id==='cam'||e.target.id==='gal'){const f=[...e.target.files];e.target.value='';if(f.length){S.view='scan';scanFiles(f)}}
+  if(e.target.id==='acam'||e.target.id==='agal'){const f=e.target.files[0];e.target.value='';if(f){S.view='scan';S.mode='area';areaScan(f)}}
   if(e.target.id==='imp'){const f=e.target.files[0];e.target.value='';if(!f)return;f.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.sets))throw 0;S.sets=d.sets;persist();S.view='sets';render();toastPlain('Sicherung geladen')}).catch(()=>alertBox('Diese Datei ist keine Teilefinder-Sicherung.'))}
 });
-$('#tundo').onclick=()=>{const u=S.undo.pop();if(!u)return;const s=setBy(u.num);if(s){s.found[u.k]=Math.max(0,(s.found[u.k]||0)-u.d);persist()}$('#toast').style.display='none';render()};
+$('#tundo').onclick=()=>{const u=S.undo.pop();if(!u)return;
+  for(const x of u.group||[u]){const s=setBy(x.num);if(s)s.found[x.k]=Math.max(0,(s.found[x.k]||0)-x.d);if(x.det){x.det.applied=false;if(!u.group){x.det.state='yellow'}}}
+  persist();$('#toast').style.display='none';render()};
 render();
 }
 </script>
