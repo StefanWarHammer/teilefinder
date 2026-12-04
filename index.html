@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Teilefinder</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1f4bd8">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Teilefinder">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: fröhlich, klar, kindertauglich – ein Werkzeug fürs Kinderzimmer
+   IDEA: eine Bauplatte mit Noppen, auf der die Teile Stück für Stück landen
+   PICTURE: großer Foto-Knopf + Ergebniskarte; Teile-Raster als Inventar
+   COLOUR and TYPE: tiefes Blau, sattes Gelb, Rot als Akzent; Rubik
+   LAYOUT: Kopfleiste mit Reitern, darunter eine Spalte, Raster ab Tablet */
+:root{color-scheme:light dark;--bg:light-dark(#f4f6fb,#0e1630);--card:light-dark(#fff,#18234a);--ink:light-dark(#121a33,#eef1fb);--mut:light-dark(#5a6482,#9aa5c8);--blue:#1f4bd8;--yel:#ffcf1a;--red:#e4322b;--ok:#1a9b57;--line:light-dark(#dde2f0,#2a3766)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--blue);color:#fff;padding:calc(14px + env(safe-area-inset-top)) max(4vw,14px,env(safe-area-inset-right)) 0 max(4vw,14px,env(safe-area-inset-left));background-image:radial-gradient(circle at 12px 12px,rgba(255,255,255,.13) 6px,transparent 7px);background-size:24px 24px}
+h1{margin:0 0 10px;font-size:28px;font-weight:800;line-height:1.05;display:flex;align-items:center;gap:10px}
+h1 i{width:34px;height:22px;background:var(--yel);border-radius:4px;position:relative;box-shadow:inset 0 -4px rgba(0,0,0,.18)}
+h1 i::before,h1 i::after{content:"";position:absolute;top:-6px;width:10px;height:7px;background:var(--yel);border-radius:3px 3px 0 0;left:5px}h1 i::after{left:19px}
+nav{display:flex;gap:4px;overflow-x:auto}
+nav button{flex:none;border:0;background:transparent;color:#dfe6ff;font:500 16px Rubik,sans-serif;padding:10px 16px;border-radius:10px 10px 0 0;cursor:pointer;min-height:44px}
+nav button.on{background:var(--bg);color:var(--ink)}
+main{max-width:1240px;margin:0 auto;padding:20px max(4vw,14px) 90px}
+h2{font-size:24px;margin:8px 0 12px;line-height:1.15}
+.mut{color:var(--mut)}.sm{font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+.btn{border:0;border-radius:12px;padding:10px 18px;font:500 16px Rubik,sans-serif;min-height:44px;cursor:pointer;background:var(--line);color:var(--ink)}
+.btn.p{background:var(--yel);color:#121a33;box-shadow:inset 0 -3px rgba(0,0,0,.15)}.btn.r{background:var(--red);color:#fff}.btn.b{background:var(--blue);color:#fff}
+.btn:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+input,select{font:16px Rubik,sans-serif;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);min-height:44px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.grow{flex:1 1 220px}
+.sets{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.set{display:grid;grid-template-columns:90px minmax(0,1fr);gap:12px;align-items:center;cursor:pointer}
+.set img{width:90px;height:70px;object-fit:contain;background:#fff;border-radius:10px}
+.bar{height:12px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:6px}.bar b{display:block;height:100%;background:var(--ok);border-radius:6px;transition:width .3s}
+.parts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.pt{position:relative;background:var(--card);border:2px solid var(--line);border-radius:14px;padding:8px;text-align:center;cursor:pointer;user-select:none}
+.pt img,.pt .ph{width:100%;height:96px;object-fit:contain;background:#fff;border-radius:8px;display:block}
+.pt .nm{font-size:13px;line-height:1.25;height:2.5em;overflow:hidden;margin:6px 0 4px}
+.pt .ct{font-size:20px;font-weight:700}.pt.done{border-color:var(--ok);opacity:.55}.pt.done .ct{color:var(--ok)}
+.pt .mi{position:absolute;top:6px;left:6px;width:36px;height:36px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:20px;cursor:pointer}
+.sw{display:inline-block;width:14px;height:14px;border-radius:4px;border:1px solid rgba(0,0,0,.25);vertical-align:-2px;margin-right:4px}
+.scan{display:flex;flex-direction:column;align-items:center;gap:14px;padding:28px 16px;text-align:center;background:var(--card);border:3px dashed var(--line);border-radius:20px}
+.big{font-size:22px;padding:18px 34px;border-radius:18px}
+.res{display:grid;grid-template-columns:110px minmax(0,1fr);gap:14px;align-items:center}
+.res img{width:110px;height:110px;object-fit:contain;background:#fff;border-radius:12px}
+.res .snap{width:110px;height:110px;object-fit:cover}
+.alt{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.alt button{display:flex;gap:8px;align-items:center;text-align:left;font-size:14px;padding:6px 10px}
+.alt img{width:44px;height:44px;object-fit:contain;background:#fff;border-radius:6px}
+.tag{display:inline-block;font-size:13px;padding:2px 8px;border-radius:8px;background:var(--line)}.tag.ok{background:var(--ok);color:#fff}.tag.no{background:var(--red);color:#fff}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#121a33;color:#fff;padding:10px 12px 10px 18px;border-radius:14px;display:none;gap:12px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.3);z-index:9;max-width:calc(100vw - 24px)}
+#toast button{background:var(--yel);color:#121a33}
+.spin{width:40px;height:40px;border:5px solid var(--line);border-top-color:var(--blue);border-radius:50%;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(1turn)}}
+#live{position:fixed;inset:0;z-index:8;background:#000;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+#live[hidden]{display:none}
+.vw{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}
+#vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.aim{position:absolute;left:50%;top:50%;width:min(60vw,46vh);aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid rgba(255,255,255,.85);border-radius:22px;box-shadow:0 0 0 100vmax rgba(0,0,0,.28);pointer-events:none}
+.flash{animation:fl .25s}@keyframes fl{from{background:#fff}}
+.lctl{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px}
+.shut{width:78px;height:78px;border-radius:50%;border:6px solid #fff;background:var(--yel);cursor:pointer;flex:none}
+.shut:active{transform:scale(.94)}
+.lside{width:96px;color:#fff;font-size:14px}
+#lres{background:var(--bg);max-height:42vh;overflow-y:auto;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
+#lres .card{margin:0}
+@media(prefers-reduced-motion:reduce){.flash{animation:none}.spin{animation:none}.bar b{transition:none}}
+@media(max-width:600px){h1{font-size:23px}.parts{grid-template-columns:repeat(auto-fill,minmax(118px,1fr))}.pt img,.pt .ph{height:76px}.res{grid-template-columns:80px minmax(0,1fr)}.res img{width:80px;height:80px}}
+</style>
+</head>
+<body>
+<header><h1><i></i>Teilefinder</h1><nav id="nav"></nav></header>
+<main id="app"><p class="mut">Lädt …</p></main>
+<div id="toast"><span id="tmsg"></span><button class="btn" id="tundo">Rückgängig</button></div>
+<div id="live" hidden>
+  <div class="vw"><video id="vid" playsinline muted></video><div class="aim"></div></div>
+  <div class="lctl"><button class="btn" data-a="liveclose">Fertig</button><button class="shut" data-a="snap" aria-label="Foto aufnehmen"></button><span class="lside" id="lcount"></span></div>
+  <div id="lres"></div>
+</div>
+<input type="file" id="cam" accept="image/*" capture="environment" multiple hidden>
+<input type="file" id="gal" accept="image/*" multiple hidden>
+<input type="file" id="imp" accept=".json,application/json" hidden>
+<script>
+{
+const RB='https://rebrickable.com/api/v3/lego', BG='https://api.brickognize.com/predict/parts/?predict_color=true&top_k_items=5';
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){alertBox('Speichern fehlgeschlagen: '+e.message)}};
+
+let S={key:load('tf_key',''),sets:load('tf_sets',[]),colors:load('tf_colors',null),view:'sets',cur:null,onlyMissing:true,scope:'all',results:[],busy:'',undo:[]};
+const persist=()=>save('tf_sets',S.sets);
+const setBy=n=>S.sets.find(s=>s.num===n);
+const need=s=>s.parts.reduce((a,p)=>a+p.q,0);
+const got=s=>s.parts.reduce((a,p)=>a+Math.min(p.q,s.found[p.k]||0),0);
+
+async function rb(path){
+  for(let t=0;t<4;t++){
+    const r=await fetch(RB+path,{headers:{Authorization:'key '+S.key}});
+    if(r.status===429){await sleep(2000*(t+1));continue}
+    if(r.status===401||r.status===403)throw new Error('API-Schlüssel ungültig');
+    if(r.status===404)throw new Error('Nicht gefunden');
+    if(!r.ok)throw new Error('Rebrickable-Fehler '+r.status);
+    return r.json();
+  }
+  throw new Error('Rebrickable ist gerade überlastet, bitte gleich nochmal');
+}
+async function rbAll(path){
+  let out=[],url=path+(path.includes('?')?'&':'?')+'page_size=1000';
+  while(url){const d=await rb(url);out=out.concat(d.results);url=d.next?d.next.replace(RB,''):null;if(url)await sleep(1100)}
+  return out;
+}
+async function ensureColors(){
+  if(S.colors)return;
+  const cs=await rbAll('/colors/');const map={};
+  for(const c of cs){for(const id of c.external_ids?.BrickLink?.ext_ids||[])map[id]=c.id}
+  S.colors={bl:map,names:Object.fromEntries(cs.map(c=>[c.id,c.name]))};save('tf_colors',S.colors);
+}
+function addRows(acc,rows,mult){
+  for(const r of rows){
+    if(r.is_spare)continue;
+    const k=r.part.part_num+'|'+r.color.id;
+    if(acc[k]){acc[k].q+=r.quantity*mult;continue}
+    acc[k]={k,p:r.part.part_num,n:r.part.name,img:r.part.part_img_url||'',c:r.color.id,cn:r.color.name,rgb:r.color.rgb,q:r.quantity*mult,
+      bl:r.part.external_ids?.BrickLink||[],po:r.part.print_of||''};
+  }
+}
+async function addSet(raw){
+  let num=raw.trim();if(!num)return;if(!/-\d+$/.test(num))num+='-1';
+  if(setBy(num)){alertBox('Dieses Set ist schon in der Liste.');return}
+  S.busy='Lade Set '+num+' …';render();
+  try{
+    await ensureColors();
+    const info=await rb('/sets/'+encodeURIComponent(num)+'/');await sleep(1100);
+    const acc={};addRows(acc,await rbAll('/sets/'+encodeURIComponent(num)+'/parts/?inc_part_details=1'),1);
+    await sleep(1100);
+    const figs=await rbAll('/sets/'+encodeURIComponent(num)+'/minifigs/');
+    for(const f of figs){S.busy='Lade Minifigur '+f.set_name+' …';render();await sleep(1100);addRows(acc,await rbAll('/minifigs/'+encodeURIComponent(f.set_num)+'/parts/?inc_part_details=1'),f.quantity)}
+    const parts=Object.values(acc).sort((a,b)=>a.cn.localeCompare(b.cn)||a.n.localeCompare(b.n));
+    S.sets.push({num,name:info.name,year:info.year,img:info.set_img_url||'',parts,found:{}});persist();S.busy='';openSet(num);
+  }catch(e){S.busy='';render();alertBox('Set '+num+': '+e.message)}
+}
+function bump(num,k,d,quiet){
+  const s=setBy(num);const p=s.parts.find(x=>x.k===k);if(!p)return;
+  const v=Math.max(0,Math.min(p.q,(s.found[k]||0)+d));const real=v-(s.found[k]||0);if(!real){if(!quiet)toast(d>0?'Davon habt ihr schon alle '+p.q:'Steht schon auf 0');return}
+  s.found[k]=v;persist();S.undo.push({num,k,d:real});
+  toast((real>0?'+1 ':'−1 ')+p.n+' ('+v+'/'+p.q+')'+(v===p.q&&real>0?' – komplett!':''));
+}
+function toast(m){$('#tmsg').textContent=m;$('#tundo').style.display='';$('#toast').style.display='flex';clearTimeout(toast.t);toast.t=setTimeout(()=>$('#toast').style.display='none',4000);render()}
+function alertBox(m){S.msg=m;render()}
+
+function matches(id,scope){
+  const base=x=>x.replace(/(pr|pat|px|pb)\d.*$/,'');
+  const out=[];
+  for(const s of S.sets){if(scope!=='all'&&s.num!==scope)continue;
+    for(const p of s.parts){
+      const hit=p.p===id||p.bl.includes(id)?2:(base(p.p)===base(id)||p.po===id)?1:0;
+      if(hit)out.push({s,p,hit});
+    }}
+  return out;
+}
+async function shrink(file){
+  const img=await createImageBitmap(file).catch(()=>null);if(!img)return file;
+  const sc=Math.min(1,1280/Math.max(img.width,img.height));const c=document.createElement('canvas');
+  c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  return new Promise(r=>c.toBlob(b=>r(b||file),'image/jpeg',.85));
+}
+async function scanFiles(files){
+  for(const f of files){
+    const blob=await shrink(f);const entry={snap:URL.createObjectURL(blob),state:'busy'};S.results.unshift(entry);render();
+    try{
+      const fd=new FormData();fd.append('query_image',blob,'teil.jpg');
+      const r=await fetch(BG,{method:'POST',body:fd});if(!r.ok)throw new Error('Erkennung fehlgeschlagen ('+r.status+')');
+      const d=await r.json();entry.items=d.items||[];
+      const blc=(d.colors||[]).map(c=>S.colors?.bl[c.id]).filter(x=>x!=null);entry.colorName=d.colors?.[0]?.name||'';
+      let cand=[];
+      entry.items.forEach((it,rank)=>{for(const m of matches(it.id,S.scope)){
+        const ci=blc.indexOf(m.p.c);const open=(m.s.found[m.p.k]||0)<m.p.q;
+        cand.push({...m,it,score:rank*10+(2-m.hit)*5+(ci<0?4:ci)+(open?0:20)});}});
+      cand.sort((a,b)=>a.score-b.score);
+      const seen=new Set();entry.cand=cand.filter(c=>{const k=c.s.num+c.p.k;if(seen.has(k))return false;seen.add(k);return true}).slice(0,8);
+      entry.state='done';
+    }catch(e){entry.state='err';entry.err=e.message.includes('Failed to fetch')?'Keine Verbindung zur Erkennung':e.message}
+    render();
+  }
+}
+function openSet(n){S.view='set';S.cur=n;render();scrollTo(0,0)}
+function exportJSON(){
+  const b=new Blob([JSON.stringify({sets:S.sets},null,1)],{type:'application/json'});const a=document.createElement('a');
+  a.href=URL.createObjectURL(b);a.download='teilefinder-sicherung-'+new Date().toLocaleDateString('de-DE').replace(/\./g,'-')+'.json';a.click();
+}
+function missingAll(){return S.sets.map(s=>({s,m:s.parts.filter(p=>(s.found[p.k]||0)<p.q).map(p=>({...p,miss:p.q-(s.found[p.k]||0)}))})).filter(x=>x.m.length)}
+function blXML(){
+  const inv=S.colors?Object.fromEntries(Object.entries(S.colors.bl).map(([b,r])=>[r,b])):{};
+  const items=missingAll().flatMap(x=>x.m).map(p=>`<ITEM><ITEMTYPE>P</ITEMTYPE><ITEMID>${esc(p.bl[0]||p.p)}</ITEMID><COLOR>${esc(inv[p.c]??'')}</COLOR><MINQTY>${p.miss}</MINQTY></ITEM>`);
+  return '<INVENTORY>'+items.join('')+'</INVENTORY>';
+}
+async function copy(t,label){try{await navigator.clipboard.writeText(t);toastPlain(label+' kopiert')}catch{S.copyFallback=t;render()}}
+function toastPlain(m){$('#tmsg').textContent=m;$('#tundo').style.display='none';$('#toast').style.display='flex';clearTimeout(toast.t);toast.t=setTimeout(()=>{$('#toast').style.display='none';$('#tundo').style.display=''},2500)}
+
+const partCard=(s,p)=>{const f=s.found[p.k]||0;return `<div class="pt ${f>=p.q?'done':''}" data-a="inc" data-s="${esc(s.num)}" data-k="${esc(p.k)}">
+  ${f>0?`<button class="mi" data-a="dec" data-s="${esc(s.num)}" data-k="${esc(p.k)}" aria-label="eins weniger">−</button>`:''}
+  ${p.img?`<img loading="lazy" src="${esc(p.img)}" alt="">`:`<div class="ph" style="background:#${esc(p.rgb)}"></div>`}
+  <div class="nm">${esc(p.n)}</div><div class="sm"><span class="sw" style="background:#${esc(p.rgb)}"></span>${esc(p.cn)}</div>
+  <div class="ct">${f} / ${p.q}</div></div>`};
+
+function vSetup(){return `<h2>Einrichten</h2><div class="card"><p>Die Teilelisten kommen von <b>Rebrickable</b>. Dafür brauchst du einen kostenlosen API-Schlüssel:</p>
+<ol><li>Konto anlegen auf <a href="https://rebrickable.com/signup/" target="_blank" rel="noopener">rebrickable.com</a></li>
+<li>Unter <a href="https://rebrickable.com/users/profile/" target="_blank" rel="noopener">Profil → Settings → API</a> auf „Generate new API Key“ klicken</li>
+<li>Den Schlüssel hier einfügen:</li></ol>
+<form id="keyf" class="row"><input id="key" class="grow" placeholder="API-Schlüssel" value="${esc(S.key)}" autocomplete="off"><button class="btn p">Speichern</button></form>
+<p class="sm mut">Der Schlüssel bleibt nur in diesem Browser gespeichert. Die Fotos gehen zur Erkennung an brickognize.com.</p></div>`}
+
+function vSets(){
+  const list=S.sets.map(s=>{const n=need(s),g=got(s);return `<div class="card set" data-a="open" data-s="${esc(s.num)}">
+   ${s.img?`<img src="${esc(s.img)}" alt="">`:'<div></div>'}<div><b>${esc(s.name)}</b><div class="sm mut">${esc(s.num)} · ${esc(s.year)}</div>
+   <div class="bar"><b style="width:${n?g/n*100:0}%"></b></div><div class="sm">${g} von ${n} Teilen${g===n&&n?' – <b>komplett!</b>':''}</div></div></div>`}).join('');
+  return `<h2>Eure Sets</h2><form id="addf" class="row card"><input id="num" class="grow" placeholder="Set-Nummer, z. B. 60337" inputmode="text" ${S.busy?'disabled':''}>
+   <button class="btn p" ${S.busy?'disabled':''}>Set hinzufügen</button></form>
+   ${S.busy?`<div class="card row"><div class="spin"></div><span>${esc(S.busy)}</span></div>`:''}
+   ${S.sets.length?`<div class="sets">${list}</div>`:`<div class="card mut">Noch keine Sets. Gib oben die Nummer von der Packung oder Anleitung ein.</div>`}`;
+}
+function vSet(){
+  const s=setBy(S.cur);if(!s){S.view='sets';return vSets()}
+  const n=need(s),g=got(s);const ps=s.parts.filter(p=>!S.onlyMissing||(s.found[p.k]||0)<p.q);
+  const q=(S.q||'').toLowerCase();const shown=q?ps.filter(p=>(p.n+' '+p.cn+' '+p.p).toLowerCase().includes(q)):ps;
+  return `<div class="row"><button class="btn" data-a="back">← Alle Sets</button></div>
+  <h2>${esc(s.name)} <span class="mut sm">${esc(s.num)}</span></h2>
+  <div class="card"><div class="bar"><b style="width:${n?g/n*100:0}%"></b></div><p class="sm">${g} von ${n} Teilen gefunden · noch ${n-g} fehlen. Antippen = gefunden, „−“ = Fehler korrigieren.</p>
+  <div class="row"><button class="btn p" data-a="scanset" data-s="${esc(s.num)}">Teil fotografieren</button>
+  <label class="row sm"><input type="checkbox" id="om" ${S.onlyMissing?'checked':''} style="min-height:auto;width:22px;height:22px"> nur fehlende</label>
+  <input id="q" class="grow" placeholder="Suchen: Farbe oder Name" value="${esc(S.q||'')}">
+  <a class="btn" href="https://rebrickable.com/sets/${encodeURIComponent(s.num)}/" target="_blank" rel="noopener">Bei Rebrickable</a>
+  <button class="btn r" data-a="del" data-s="${esc(s.num)}">Set entfernen</button></div></div>
+  ${shown.length?`<div class="parts">${shown.map(p=>partCard(s,p)).join('')}</div>`:`<div class="card">${S.onlyMissing&&!q?'Alles gefunden – das Set ist komplett!':'Keine Treffer.'}</div>`}
+  ${S.confirmDel?`<div class="card"><p>Set „${esc(s.name)}“ mit allem Fortschritt entfernen?</p><div class="row"><button class="btn r" data-a="delok">Ja, entfernen</button><button class="btn" data-a="delno">Abbrechen</button></div></div>`:''}`;
+}
+function resultCard(e,i){
+  if(e.state==='busy')return `<div class="card res"><img class="snap" src="${e.snap}" alt=""><div class="row"><div class="spin"></div>Erkenne Teil …</div></div>`;
+  if(e.state==='err')return `<div class="card res"><img class="snap" src="${e.snap}" alt=""><div><span class="tag no">Fehler</span> ${esc(e.err)}</div></div>`;
+  const top=e.cand[0],it=e.items[0];
+  if(!top)return `<div class="card res"><img class="snap" src="${e.snap}" alt=""><div>${it?`<b>${esc(it.name)}</b> <span class="sm mut">${esc(it.id)} · ${esc(e.colorName)}</span><br><span class="tag no">kommt in ${S.scope==='all'?'keinem eurer Sets':'diesem Set nicht'} vor</span>`:'<span class="tag no">Nichts erkannt</span><p class="sm">Tipp: ein Teil allein, heller Untergrund, von schräg oben.</p>'}</div></div>`;
+  const f=top.s.found[top.p.k]||0,full=f>=top.p.q;
+  return `<div class="card"><div class="res"><img src="${esc(top.p.img||e.snap)}" alt=""><div>
+   <b>${esc(top.p.n)}</b><div class="sm"><span class="sw" style="background:#${esc(top.p.rgb)}"></span>${esc(top.p.cn)} · gehört zu <b>${esc(top.s.name)}</b></div>
+   <div class="sm mut">erkannt: ${esc(it.name)}${e.colorName?', Farbe '+esc(e.colorName):''} · ${Math.round(top.it.score*100)} %</div>
+   <div class="row" style="margin-top:8px"><button class="btn p" data-a="inc" data-s="${esc(top.s.num)}" data-k="${esc(top.p.k)}">${full?'Schon komplett':'+1 gefunden'}</button><span class="tag ${full?'ok':''}">${f} / ${top.p.q}</span></div></div></div>
+   ${e.cand.length>1?`<div class="sm mut" style="margin-top:10px">Passt nicht? Vielleicht eher:</div><div class="alt">${e.cand.slice(1).map(c=>`<button class="btn" data-a="inc" data-s="${esc(c.s.num)}" data-k="${esc(c.p.k)}">${c.p.img?`<img src="${esc(c.p.img)}" alt="">`:''}<span>${esc(c.p.n)}<br><span class="sw" style="background:#${esc(c.p.rgb)}"></span>${esc(c.p.cn)} · ${esc(c.s.num)} · ${c.s.found[c.p.k]||0}/${c.p.q}</span></button>`).join('')}</div>`:''}</div>`;
+}
+function vScan(){
+  const opts=`<option value="all">allen Sets</option>`+S.sets.map(s=>`<option value="${esc(s.num)}" ${S.scope===s.num?'selected':''}>${esc(s.name)} (${esc(s.num)})</option>`).join('');
+  return `<h2>Teil fotografieren</h2>
+  <div class="scan"><button class="btn p big" data-a="live">Kamera starten</button>
+   <div class="row"><button class="btn" data-a="cam">Einzelfoto</button><button class="btn" data-a="gal">Aus der Galerie</button></div>
+   <div class="row sm"><span>Suchen in</span><select id="scope">${opts}</select></div>
+   <div class="sm mut">Am besten: ein Teil pro Foto, heller Untergrund, von schräg oben. Mehrere Fotos auf einmal gehen auch.</div></div>
+  ${S.sets.length?'':'<div class="card">Lege zuerst unter „Sets“ ein Set an.</div>'}
+  <div style="margin-top:14px">${S.results.map(resultCard).join('')}</div>
+  ${S.results.length?'<button class="btn" data-a="clear">Ergebnisse leeren</button>':''}`;
+}
+function vMissing(){
+  const all=missingAll();const tot=all.reduce((a,x)=>a+x.m.reduce((b,p)=>b+p.miss,0),0);
+  return `<h2>Fehlende Teile</h2><div class="card row"><span class="grow">${tot?`Insgesamt fehlen <b>${tot}</b> Teile in ${all.length} Sets.`:'Nichts fehlt. Super!'}</span>
+   ${tot?`<button class="btn" data-a="copytxt">Liste kopieren</button><button class="btn" data-a="copyxml">BrickLink-XML kopieren</button>`:''}</div>
+   ${S.copyFallback?`<div class="card"><p class="sm">Kopieren ging nicht automatisch. Bitte markieren und kopieren:</p><textarea style="width:100%;height:120px">${esc(S.copyFallback)}</textarea></div>`:''}
+   ${all.map(x=>`<h2 style="font-size:19px">${esc(x.s.name)} <span class="sm mut">${esc(x.s.num)}</span></h2><div class="parts">${x.m.map(p=>partCard(x.s,p)).join('')}</div>`).join('')}
+   <p class="sm mut">Die BrickLink-XML kannst du bei BrickLink unter „Wanted → Upload“ einfügen. Einzelteile gibt es auch bei LEGO „Pick a Brick“ oder über „Teile ersetzen“ beim LEGO-Kundenservice.</p>`;
+}
+function vMore(){return vSetup()+`<h2>Sicherung</h2><div class="card row"><button class="btn" data-a="exp">Fortschritt speichern (Datei)</button><button class="btn" data-a="imp">Sicherung laden</button></div>`}
+
+function render(){
+  const tabs=[['sets','Sets'],['scan','Fotografieren'],['missing','Fehlt noch'],['more','Einstellungen']];
+  $('#nav').innerHTML=tabs.map(([v,l])=>`<button class="${S.view===v||(v==='sets'&&S.view==='set')?'on':''}" data-v="${v}">${l}</button>`).join('');
+  const msg=S.msg?`<div class="card" style="border-color:var(--red)"><div class="row"><span class="grow">${esc(S.msg)}</span><button class="btn" data-a="msgx">OK</button></div></div>`:'';
+  const ae=document.activeElement,fid=ae&&ae.id==='q'?[ae.selectionStart]:null;
+  $('#app').innerHTML=msg+(!S.key?vSetup():{sets:vSets,set:vSet,scan:vScan,missing:vMissing,more:vMore}[S.view]());
+  if(fid){const q=$('#q');q.focus();q.setSelectionRange(fid[0],fid[0])}
+  renderLive();
+}
+
+let stream=null,shots=0;
+async function camOpen(){
+  if(!navigator.mediaDevices?.getUserMedia||!window.isSecureContext){$('#cam').click();return}
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false})}
+  catch(e){alertBox(e.name==='NotAllowedError'?'Kein Kamerazugriff erlaubt. In den Browser-/App-Einstellungen die Kamera für den Teilefinder freigeben – oder „Einzelfoto“ nutzen.':'Kamera nicht verfügbar ('+e.name+'). Nutze „Einzelfoto“.');return}
+  const v=$('#vid');v.srcObject=stream;$('#live').hidden=false;document.body.style.overflow='hidden';shots=0;
+  try{await v.play()}catch{}
+  renderLive();
+}
+function camClose(){stream?.getTracks().forEach(t=>t.stop());stream=null;$('#vid').srcObject=null;$('#live').hidden=true;document.body.style.overflow='';S.view='scan';render()}
+async function snap(){
+  const v=$('#vid');if(!v.videoWidth)return;
+  // nur den Bereich im Zielrahmen (mittleres Quadrat) verwenden – weniger Ablenkung für die Erkennung
+  const side=Math.min(v.videoWidth,v.videoHeight)*.8,sx=(v.videoWidth-side)/2,sy=(v.videoHeight-side)/2;
+  const out=Math.min(1024,Math.round(side)),c=document.createElement('canvas');c.width=c.height=out;
+  c.getContext('2d').drawImage(v,sx,sy,side,side,0,0,out,out);
+  const vw=$('.vw');vw.classList.remove('flash');void vw.offsetWidth;vw.classList.add('flash');
+  if(navigator.vibrate)navigator.vibrate(30);
+  const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.88));if(b){shots++;scanFiles([b])}
+}
+function renderLive(){
+  if($('#live').hidden)return;
+  $('#lcount').textContent=shots?shots+' Foto'+(shots>1?'s':''):'';
+  $('#lres').innerHTML=S.results[0]?resultCard(S.results[0]):'<div class="sm mut">Ein Teil in den Rahmen legen, dann den gelben Knopf drücken.</div>';
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)camClose()});
+if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+document.addEventListener('click',e=>{
+  const v=e.target.closest('[data-v]');if(v){S.view=v.dataset.v;S.copyFallback='';S.confirmDel=false;render();return}
+  const el=e.target.closest('[data-a]');if(!el)return;const a=el.dataset.a,s=el.dataset.s,k=el.dataset.k;
+  if(a==='dec'){e.stopPropagation();bump(s,k,-1)}
+  else if(a==='inc')bump(s,k,1);
+  else if(a==='open')openSet(s);
+  else if(a==='back'){S.view='sets';render()}
+  else if(a==='scanset'){S.scope=s;S.view='scan';render();camOpen()}
+  else if(a==='cam')$('#cam').click();
+  else if(a==='gal')$('#gal').click();
+  else if(a==='live')camOpen();
+  else if(a==='liveclose')camClose();
+  else if(a==='snap')snap();
+  else if(a==='clear'){S.results.forEach(r=>URL.revokeObjectURL(r.snap));S.results=[];render()}
+  else if(a==='del'){S.confirmDel=true;render()}
+  else if(a==='delno'){S.confirmDel=false;render()}
+  else if(a==='delok'){S.sets=S.sets.filter(x=>x.num!==S.cur);persist();S.confirmDel=false;S.view='sets';render()}
+  else if(a==='msgx'){S.msg='';render()}
+  else if(a==='copytxt')copy(missingAll().map(x=>x.s.name+' ('+x.s.num+')\n'+x.m.map(p=>`  ${p.miss}× ${p.n} – ${p.cn} [${p.p}]`).join('\n')).join('\n\n'),'Liste');
+  else if(a==='copyxml')copy(blXML(),'BrickLink-XML');
+  else if(a==='exp')exportJSON();
+  else if(a==='imp')$('#imp').click();
+});
+document.addEventListener('submit',e=>{e.preventDefault();
+  if(e.target.id==='keyf'){S.key=$('#key').value.trim();save('tf_key',S.key);S.colors=null;localStorage.removeItem('tf_colors');
+    ensureColors().then(()=>{S.msg='';S.view='sets';render()}).catch(err=>{S.key='';save('tf_key','');alertBox(err.message)})}
+  if(e.target.id==='addf')addSet($('#num').value);
+});
+document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;render()}});
+document.addEventListener('change',e=>{
+  if(e.target.id==='om'){S.onlyMissing=e.target.checked;render()}
+  if(e.target.id==='scope'){S.scope=e.target.value}
+  if(e.target.id==='cam'||e.target.id==='gal'){const f=[...e.target.files];e.target.value='';if(f.length){S.view='scan';scanFiles(f)}}
+  if(e.target.id==='imp'){const f=e.target.files[0];e.target.value='';if(!f)return;f.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.sets))throw 0;S.sets=d.sets;persist();S.view='sets';render();toastPlain('Sicherung geladen')}).catch(()=>alertBox('Diese Datei ist keine Teilefinder-Sicherung.'))}
+});
+$('#tundo').onclick=()=>{const u=S.undo.pop();if(!u)return;const s=setBy(u.num);if(s){s.found[u.k]=Math.max(0,(s.found[u.k]||0)-u.d);persist()}$('#toast').style.display='none';render()};
+render();
+}
+</script>
+</body>
+</html>
