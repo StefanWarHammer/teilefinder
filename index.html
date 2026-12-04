@@ -197,7 +197,7 @@ async function scanFiles(files){
     render();
   }
 }
-function openSet(n){S.view='set';S.cur=n;render();scrollTo(0,0)}
+function openSet(n){S.view='set';S.cur=n;S.confirmDel=false;render();scrollTo(0,0)}
 function exportJSON(){
   const b=new Blob([JSON.stringify({sets:S.sets},null,1)],{type:'application/json'});const a=document.createElement('a');
   a.href=URL.createObjectURL(b);a.download='teilefinder-sicherung-'+new Date().toLocaleDateString('de-DE').replace(/\./g,'-')+'.json';a.click();
@@ -244,9 +244,9 @@ function vSet(){
   <label class="row sm"><input type="checkbox" id="om" ${S.onlyMissing?'checked':''} style="min-height:auto;width:22px;height:22px"> nur fehlende</label>
   <input id="q" class="grow" placeholder="Suchen: Farbe oder Name" value="${esc(S.q||'')}">
   <a class="btn" href="https://rebrickable.com/sets/${encodeURIComponent(s.num)}/" target="_blank" rel="noopener">Bei Rebrickable</a>
-  <button class="btn r" data-a="del" data-s="${esc(s.num)}">Set entfernen</button></div></div>
-  ${shown.length?`<div class="parts">${shown.map(p=>partCard(s,p)).join('')}</div>`:`<div class="card">${S.onlyMissing&&!q?'Alles gefunden – das Set ist komplett!':'Keine Treffer.'}</div>`}
-  ${S.confirmDel?`<div class="card"><p>Set „${esc(s.name)}“ mit allem Fortschritt entfernen?</p><div class="row"><button class="btn r" data-a="delok">Ja, entfernen</button><button class="btn" data-a="delno">Abbrechen</button></div></div>`:''}`;
+  ${S.confirmDel?'':`<button class="btn r" data-a="del" data-s="${esc(s.num)}">Set entfernen</button>`}</div>
+  ${S.confirmDel?`<div class="card" id="delbox" style="margin:14px 0 0;border:2px solid var(--red)"><p style="margin-top:0">Set „${esc(s.name)}“ mit allem Fortschritt entfernen?</p><div class="row"><button class="btn r" data-a="delok">Ja, entfernen</button><button class="btn" data-a="delno">Abbrechen</button></div></div>`:''}</div>
+  ${shown.length?`<div class="parts">${shown.map(p=>partCard(s,p)).join('')}</div>`:`<div class="card">${S.onlyMissing&&!q?'Alles gefunden – das Set ist komplett!':'Keine Treffer.'}</div>`}`;
 }
 function resultCard(e,i){
   if(e.state==='busy')return `<div class="card res"><img class="snap" src="${e.snap}" alt=""><div class="row"><div class="spin"></div>Erkenne Teil …</div></div>`;
@@ -325,7 +325,7 @@ document.addEventListener('click',e=>{
   if(a==='dec'){e.stopPropagation();bump(s,k,-1)}
   else if(a==='inc')bump(s,k,1);
   else if(a==='open')openSet(s);
-  else if(a==='back'){S.view='sets';render()}
+  else if(a==='back'){S.view='sets';S.confirmDel=false;render()}
   else if(a==='scanset'){S.scope=s;S.view='scan';render();camOpen()}
   else if(a==='cam')$('#cam').click();
   else if(a==='gal')$('#gal').click();
@@ -333,9 +333,9 @@ document.addEventListener('click',e=>{
   else if(a==='liveclose')camClose();
   else if(a==='snap')snap();
   else if(a==='clear'){S.results.forEach(r=>URL.revokeObjectURL(r.snap));S.results=[];render()}
-  else if(a==='del'){S.confirmDel=true;render()}
+  else if(a==='del'){S.confirmDel=true;render();$('#delbox')?.scrollIntoView({block:'center'})}
   else if(a==='delno'){S.confirmDel=false;render()}
-  else if(a==='delok'){S.sets=S.sets.filter(x=>x.num!==S.cur);persist();S.confirmDel=false;S.view='sets';render()}
+  else if(a==='delok'){const n=setBy(S.cur)?.name||S.cur;S.sets=S.sets.filter(x=>x.num!==S.cur);persist();S.confirmDel=false;S.view='sets';render();toastPlain('„'+n+'“ entfernt')}
   else if(a==='msgx'){S.msg='';render()}
   else if(a==='copytxt')copy(missingAll().map(x=>x.s.name+' ('+x.s.num+')\n'+x.m.map(p=>`  ${p.miss}× ${p.n} – ${p.cn} [${p.p}]`).join('\n')).join('\n\n'),'Liste');
   else if(a==='copyxml')copy(blXML(),'BrickLink-XML');
